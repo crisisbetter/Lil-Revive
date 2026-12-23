@@ -64,7 +64,7 @@ pub fn parse_symptom(text: &str) -> Option<Symptom> {
         SymptomKind::Hang
     } else if has(&["slow", "lag", "fps", "stutter", "performance"]) {
         SymptomKind::Performance
-    } else if has(&["crash", "closes", "quits", "error"]) {
+    } else if has(&["crash", "closes", "quits", "error", ".world"]) {
         SymptomKind::Crash
     } else {
         return None;

@@ -427,3 +427,26 @@ fn small_graphics_card_gets_a_modest_texture_setting() {
     assert_eq!(h.status, HypothesisStatus::Supported);
     assert_eq!(h.actions[0].kind, ActionKind::ReplaceLine { path: sgr, expected: "\tseti textureMemory 32".into(), replacement: "\tseti textureMemory 128".into() });
 }
+
+#[test]
+fn world_that_does_not_load_is_traced() {
+    let l = lab();
+    let q = "sims 3 a serious error has occurred while loading 'Sunset Valley.world'";
+    let worlds = l.install.join("GameData").join("Shared").join("NonPackaged").join("Worlds");
+    let good = pkg(T_TUNING, 1, "a world", false);
+    put(&worlds.join("Sunset Valley.world"), &good);
+    let c = l.case(q);
+    assert!(c.with_code("ts3.install.world").next().is_none(), "a healthy world is not reported");
+    let find = |c: &Case, k: &str| c.hypotheses.iter().find(|h| h.cause == k).cloned();
+    assert!(find(&c, "ts3.repair").unwrap().confidence > find(&c, "ts3.fresh").unwrap().confidence);
+    assert!(l.case("sims 3 crashes while playing").hypotheses.iter().all(|h| h.cause != "ts3.fresh"));
+    // Cut short, as by a download that stopped.
+    put(&worlds.join("Sunset Valley.world"), &good[..good.len() - 20]);
+    let c = l.case(q);
+    assert!(codes(&c).contains(&"ts3.install.world"));
+    assert_eq!(find(&c, "integrity.files").unwrap().status, HypothesisStatus::Supported);
+    // Absent, while another world is there.
+    fs::rename(worlds.join("Sunset Valley.world"), worlds.join("Riverview.world")).unwrap();
+    put(&worlds.join("Riverview.world"), &good);
+    assert!(l.case(q).evidence.iter().any(|e| e.summary.contains("is missing") && e.code == "ts3.install.world"));
+}

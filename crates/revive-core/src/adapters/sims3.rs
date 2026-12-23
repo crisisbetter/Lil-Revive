@@ -408,6 +408,21 @@ impl GameAdapter for Sims3 {
         if !core.is_file() {
             out.push(Evidence::new("ts3.install.core_missing", "Game files", Problem, "The base game data (FullBuild0.package) is missing").path(&core));
         }
+        // World files are packages too. The game reports a broken one only as "a serious
+        // error has occurred while loading", when the owner starts a game.
+        let worlds = files_below(&game.install_dir, &["world"]);
+        if !worlds.is_empty() && !worlds.iter().any(|w| file_name(w).eq_ignore_ascii_case("Sunset Valley.world")) {
+            out.push(Evidence::new("ts3.install.world", "Game files", Problem, "The world Sunset Valley, part of the base game, is missing").path(&game.install_dir));
+        }
+        for w in &worlds {
+            ctx.cancel.check()?;
+            if let Err(e) = dbpf::read(w) {
+                out.push(Evidence::new("ts3.install.world", "Game files", Problem, format!("The world file {} is damaged", file_name(w))).detail(format!("{e:#}")).path(w));
+            }
+        }
+        if ctx.env.documents.components().any(|c| c.as_os_str().to_string_lossy().to_lowercase().starts_with("onedrive")) {
+            out.push(Evidence::new("ts3.onedrive", "User data", Warning, "OneDrive manages the Documents folder, where the game keeps its saves and data").path(&ctx.env.documents));
+        }
         // Each installed expansion has its own data file.
         let mut packs = 0;
         for e in fs::read_dir(&game.install_dir).into_iter().flatten().flatten() {
@@ -503,7 +518,7 @@ impl GameAdapter for Sims3 {
         push(from_evidence(case, &["ts3.save.corrupt"], "ts3.save.corrupt", "Damaged saved game", "The save cannot be read completely. It is moved aside intact, and the game's own backup of it, if any, stays available.", if save { 0.8 } else { 0.35 }, q, "The game no longer touches the damaged save"));
         push(from_evidence(case, &["ts3.cfg.bad", "ts3.cfg.shallow"], "ts3.cfg", "Mods do not load because of Resource.cfg", "Resource.cfg tells the game which folders to read mods from.", if mods_off { 0.95 } else { 0.15 }, |p| ActionKind::RestoreDefault { path: p.into_iter().next().unwrap_or_default(), template: "ts3.resource_cfg".into() }, "Packages in the Mods folder load"));
         push(from_evidence(case, &["ts3.mods.duplicate"], "ts3.mods.duplicate", "Duplicate mods", "Extra copies waste memory and make conflicts harder to see.", 0.12, q, "One copy of each mod remains"));
-        push(from_evidence(case, &["ts3.install.core_missing", "ts3.install.pack_incomplete"], "integrity.files", "Game files are missing", "Part of the game's own data is not on disk.", 0.85, |_| repair_files(&case.game), "The launcher restores the missing files"));
+        push(from_evidence(case, &["ts3.install.core_missing", "ts3.install.pack_incomplete", "ts3.install.world"], "integrity.files", "Game files are missing", "Part of the game's own data is not on disk.", 0.85, |_| repair_files(&case.game), "The launcher restores the missing files"));
         if let (Some(e), Some(u)) = (case.with_code("ts3.mods.stray").next(), user(map)) {
             let to = |p: &PathBuf| u.join("Mods").join("Packages").join(file_name(p));
             let mut h = from_evidence(case, &["ts3.mods.stray"], "ts3.mods.stray", "Mods in the wrong folder", "Packages only load from Mods\\Packages.", if mods_off { 0.6 } else { 0.05 }, |p| ActionKind::Relocate { from: p[0].clone(), to: to(&p[0]) }, "The package loads");
@@ -520,13 +535,19 @@ impl GameAdapter for Sims3 {
             }
         }
         let playing = !startup && case.symptoms.iter().any(|s| matches!(s.kind, SymptomKind::Crash | SymptomKind::Hang | SymptomKind::SaveProblem));
+        // The game's own message, as the owner would type it.
+        let world = case.symptoms.iter().map(|s| s.text.to_lowercase()).any(|t| t.contains("serious error") || t.contains(".world") || t.contains("sunset valley"));
         if playing {
             push(from_evidence(case, &["ts3.cache.present"], "ts3.cache.reset", "Game caches", "Caches can hold bad data even when they are readable. The game rebuilds them at the next start.", 0.2, |p| ActionKind::ClearCache { paths: p }, "The game rebuilds clean caches"));
             let step = |cause: &str, title: &str, why: &str, c: f32, kind: ActionKind| Hypothesis {
                 cause: cause.into(), title: title.into(), explanation: why.into(), confidence: c, status: HypothesisStatus::Suspected, supports: vec![], contradicts: vec![], depends_on: vec![],
                 actions: vec![RepairAction::new(kind, why, "The game no longer fails")],
             };
-            push(Some(step("ts3.repair", "Damaged game files that REVIVE cannot check", "Only the store knows what every game file should look like.", 0.2, repair_files(&case.game))));
+            push(Some(step("ts3.repair", "Damaged game files that REVIVE cannot check", "Only the store knows what every game file should look like.", if world { 0.6 } else { 0.2 }, repair_files(&case.game))));
+            if world {
+                push(Some(step("ts3.fresh", "Damaged data in the Sims 3 folder in Documents", "Players solved this error by letting the game create that folder again.", 0.45, ActionKind::Manual { instructions: "Close the game and its launcher. Open Documents, then Electronic Arts, and rename the folder \"The Sims 3\" to \"The Sims 3 old\". Do not delete it: it holds your saves and mods. The game creates a new folder at the next start. Tell me when done.".into() })));
+                push(from_evidence(case, &["ts3.onedrive"], "ts3.onedrive", "OneDrive interferes with the game's files", "Players traced this error to OneDrive syncing the Sims 3 folder.", 0.4, |_| ActionKind::Manual { instructions: "Click the OneDrive cloud beside the clock, open the gear menu, and choose Pause syncing for 2 hours. Tell me when done.".into() }, "OneDrive leaves the game's files alone"));
+            }
             if gpus(case).iter().any(|g| g["name"].as_str().is_some_and(|n| n.contains("Radeon"))) {
                 push(Some(step("ts3.radeon", "Radeon enhancements", "A player with this crash reported that turning off Radeon's optimisations for the game solved it.", 0.15, ActionKind::Manual { instructions: "Open AMD Software: Adrenalin Edition, choose Gaming, then The Sims 3 (add TS3.exe if it is missing). Turn off every Radeon enhancement for it and set Wait for Vertical Refresh to Always On. Tell me when done.".into() })));
             }
