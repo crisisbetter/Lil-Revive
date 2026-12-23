@@ -36,6 +36,25 @@ pub fn ddmin<T: Clone + PartialEq>(items: Vec<T>, budget: &mut usize, mut test: 
         seen.push((s.to_vec(), v));
         Ok(Some(v))
     };
+    // Usually one item is to blame. Then testing one half also tells about the other,
+    // which takes half as many tests. The last test checks that assumption.
+    let mut guess = cur.clone();
+    while guess.len() > 1 {
+        let (a, b) = guess.split_at(guess.len().div_ceil(2));
+        match run(a, budget)? {
+            None => return Ok(Search::Found { set: cur, minimal: false }),
+            Some(Verdict::Fail) => guess = a.to_vec(),
+            Some(Verdict::Pass) => guess = b.to_vec(),
+            Some(Verdict::Unresolved) => break,
+        }
+    }
+    if guess.len() == 1 && cur.len() > 1 {
+        match run(&guess, budget)? {
+            None => return Ok(Search::Found { set: cur, minimal: false }),
+            Some(Verdict::Fail) => return Ok(Search::Found { set: guess, minimal: true }),
+            _ => {}
+        }
+    }
     'outer: while cur.len() > 1 {
         let chunks: Vec<Vec<T>> = cur.chunks(cur.len().div_ceil(n)).map(<[T]>::to_vec).collect();
         for c in &chunks {
@@ -84,7 +103,7 @@ mod tests {
     fn single_culprit_takes_logarithmic_tests() {
         let (s, m, used) = go(256, &[201], 100);
         assert_eq!((s, m), (vec![201], true));
-        assert!(used <= 16, "{used}");
+        assert!(used <= 9, "{used}");
     }
     #[test]
     fn pair_conflict_is_found() {

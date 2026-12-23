@@ -14,6 +14,8 @@
 //! that launcher and ends, and the launcher starts the game a moment later ("Play").
 //! `one_core_only.txt` makes it exit silently when it may use several cores.
 //!
+//! `always_crash.txt` makes it crash at every start, whatever the mods are.
+//!
 //! `quit_after.txt` holds a number of seconds after which it closes by itself,
 //! which stands in for a player quitting.
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -152,6 +154,9 @@ mod game {
             CreateWindowExW(WINDOW_EX_STYLE(0), w!("ReviveTestGame"), w!("Test Game"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 320, 200, None, None, Some(inst.into()), None).unwrap();
         }
         pump(Duration::from_millis(400));
+        if dir.join("always_crash.txt").is_file() {
+            access_violation(0x3000);
+        }
         if let Ok(o) = fs::read(user.join("Options.ini")) {
             if !o.contains(&b'=') {
                 access_violation(0x1000);

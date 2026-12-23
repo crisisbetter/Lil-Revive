@@ -307,3 +307,17 @@ fn processor_problem_is_proven_without_touching_mods() {
     assert_eq!(c.tests.len(), 2, "no mod testing: {log}");
     assert_eq!(snapshot(&l.mods()), before);
 }
+
+#[test]
+fn proven_defects_stay_repaired_when_something_else_is_wrong() {
+    let l = lab(yes);
+    l.add_good(2);
+    l.add("torn.package", b"not a package at all");
+    // A second fault REVIVE cannot repair, with the same kind of crash.
+    fs::write(l.bin.join("always_crash.txt"), "").unwrap();
+    let c = l.run("sims 3 crashes on startup");
+    let log = l.log();
+    assert_ne!(c.outcome, Some(Outcome::Resolved), "{log}");
+    assert_eq!(l.active(), ["good00.package", "good01.package"], "{log}");
+    assert!(log.contains("they stay repaired"), "{log}");
+}

@@ -3,7 +3,7 @@
 A Windows desktop app that finds out why a PC game fails, repairs it, and starts the game to check the repair.
 
 - **TROUBLESHOOT** looks for the cause. It changes nothing.
-- **FIX** repairs one cause at a time, starts the game after each repair, and undoes what did not help. While it runs, the button becomes **CANCEL**, which puts everything back.
+- **FIX** repairs one cause at a time, starts the game after each repair, and undoes what did not help. Files that were proven damaged stay repaired even if the game has another problem too. While it runs, the button becomes **CANCEL**, which puts everything back.
 
 Type a game name, with the problem if you know it: `sims 3 crashes on startup`.
 

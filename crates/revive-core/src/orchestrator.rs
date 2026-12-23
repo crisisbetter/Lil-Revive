@@ -299,7 +299,7 @@ impl Engine {
             Some(Outcome::NothingWrongFound) => (EventKind::Report, "The game works in every test REVIVE could make. Nothing was changed".into()),
             Some(Outcome::NeedsOwner) => (EventKind::Report, format!("Waiting for you: {}", case.blockers.join(" "))),
             Some(Outcome::Cancelled) => (EventKind::Report, "Cancelled".into()),
-            _ => (EventKind::Failure, format!("Not resolved. {}", if case.blockers.is_empty() { "Every reasonable strategy has been tried" } else { "See the report for what is still open" })),
+            _ => (EventKind::Failure, format!("Not resolved. {}{}", if changes.is_empty() { "" } else { "Proven defects were repaired and stay repaired, but another cause remains. " }, if case.blockers.is_empty() { "Every reasonable strategy has been tried" } else { "See the report for what is still open" })),
         };
         ctx.say_with(k, t, Some(format!("Report: {}", f.display())));
         Ok(())
@@ -449,7 +449,8 @@ impl Run<'_> {
     /// No failure to chase: repair only what is demonstrably broken.
     fn housekeeping(&mut self, case: &mut Case, ex: &mut Executor) -> Result<Outcome> {
         self.e.think(case, self.w);
-        let done = self.apply_supported(case, ex)?;
+        let mut done = self.apply_supported(case, ex, true)?;
+        done.extend(self.apply_supported(case, ex, false)?);
         if done.is_empty() {
             return Ok(Outcome::NothingWrongFound);
         }
@@ -486,6 +487,10 @@ impl Run<'_> {
             let r = self.launch(case, &format!("Test after: {}", h.title), Some(after * 2.0), false)?;
             match verdict(&r, &signature) {
                 Verdict::Pass => return self.stabilise(case, ex, &h, r, after * 2.0),
+                Verdict::Fail if Self::is_proven(case, &h) && a.risk != Risk::High => {
+                    self.keep(case, std::slice::from_ref(&h.cause));
+                    self.settle(case, &h.cause, HypothesisStatus::Refuted, 0.05);
+                }
                 Verdict::Fail => {
                     self.undo_to(ex, checkpoint)?;
                     self.reject(case, &h, &a, &r, true);
@@ -547,14 +552,21 @@ impl Run<'_> {
 
     fn owner_loop(&mut self, case: &mut Case, ex: &mut Executor, kind: SymptomKind) -> Result<Outcome> {
         self.ctx().say(EventKind::Decision, "This problem shows only while playing, so I repair first and then ask you to repeat what failed. To spare you many tests, well-supported repairs are made together");
-        let batch = self.apply_supported(case, ex)?;
+        let proven = self.apply_supported(case, ex, true)?;
+        let kept = ex.session.checkpoint();
+        let mut batch = proven.clone();
+        batch.extend(self.apply_supported(case, ex, false)?);
         if !batch.is_empty() {
             match self.owner_test(case, kind, "Test after repairs")? {
                 None => return self.unverified(case, &batch),
                 Some((Verdict::Pass, r)) => return Ok(self.owner_success(case, &batch, r)),
                 Some((_, r)) => {
-                    self.undo_to(ex, 0)?;
-                    self.record(case, &batch.join(", "), "Combined repairs", &r.describe(), false, r.level, true);
+                    self.undo_to(ex, kept)?;
+                    self.keep(case, &proven);
+                    let rest: Vec<String> = batch.iter().filter(|c| !proven.contains(c)).cloned().collect();
+                    if !rest.is_empty() {
+                        self.record(case, &rest.join(", "), "Combined repairs", &r.describe(), false, r.level, true);
+                    }
                     for c in &batch {
                         self.settle(case, c, HypothesisStatus::Refuted, 0.05);
                     }
@@ -570,8 +582,8 @@ impl Run<'_> {
             let checkpoint = ex.session.checkpoint();
             if matches!(a.kind, ActionKind::IsolateMods {}) {
                 let n = self.w.adapter.mod_units(case, &self.w.map).len();
-                let tests = 2 + (n as f32).log2().ceil() as usize * 2;
-                if !self.ctx().approve(QuestionKind::Approval, format!("Finding the faulty mod among {n} needs you to repeat the problem up to about {tests} times. Start?"), Some("Mods are only moved, never deleted, and every one goes back afterwards except the culprit.".into()), "Start the search", "Skip") {
+                let tests = search_tests(n);
+                if !self.ctx().approve(QuestionKind::Approval, format!("Finding the faulty mod among {n} needs about {tests} rounds. In each one REVIVE starts the game with some mods off and you try to repeat the problem. Start?"), Some("Mods are only moved, never deleted, and every one goes back afterwards except the culprit.".into()), "Start the search", "Skip") {
                     self.ctx().cancel.check()?;
                     self.tried.push(a.fingerprint());
                     case.blockers.push(format!("Not tested: whether one of {n} mods causes the problem."));
@@ -642,10 +654,27 @@ impl Run<'_> {
         })
     }
 
-    /// Applies every reversible repair backed by direct evidence.
-    fn apply_supported(&mut self, case: &mut Case, ex: &mut Executor) -> Result<Vec<String>> {
+    /// Whether the repaired thing was shown to be broken, whatever else is wrong.
+    fn is_proven(case: &Case, h: &Hypothesis) -> bool {
+        h.status == HypothesisStatus::Supported && case.evidence.iter().any(|e| e.severity == Severity::Problem && h.supports.contains(&e.id))
+    }
+
+    /// A damaged file stays repaired even if the game has another problem as well.
+    fn keep(&self, case: &mut Case, causes: &[String]) {
+        let titles: Vec<String> = case.hypotheses.iter().filter(|h| causes.contains(&h.cause)).map(|h| h.title.clone()).collect();
+        if titles.is_empty() {
+            return;
+        }
+        self.ctx().say(EventKind::Decision, format!("The problem has another cause as well. These defects were real, so they stay repaired: {}", titles.join(", ")));
+        self.record(case, &causes.join(", "), &titles.join(", "), "the defect is repaired, but the problem has another cause", true, case.level, false);
+    }
+
+    /// Applies every reversible repair backed by direct evidence: first the proven
+    /// defects, then (`proven` false) the rest.
+    fn apply_supported(&mut self, case: &mut Case, ex: &mut Executor, proven: bool) -> Result<Vec<String>> {
         let mut done = vec![];
-        for h in case.hypotheses.clone().iter().filter(|h| h.confidence >= 0.12 && h.status == HypothesisStatus::Supported || h.confidence >= 0.5) {
+        let chosen: Vec<Hypothesis> = case.hypotheses.iter().filter(|h| (h.confidence >= 0.12 && h.status == HypothesisStatus::Supported || h.confidence >= 0.5) && Self::is_proven(case, h) == proven).cloned().collect();
+        for h in &chosen {
             for a in &h.actions {
                 if matches!(a.kind, ActionKind::Manual { .. } | ActionKind::IsolateMods {}) || a.risk == Risk::High || self.tried.contains(&a.fingerprint()) {
                     continue;
@@ -782,6 +811,7 @@ impl Run<'_> {
         let mut active: Vec<usize> = (0..units.len()).collect();
         let mut culprits: Vec<usize> = vec![];
         let mut budget = MAX_LAUNCHES.saturating_sub(self.launches + 8);
+        let (mut round, about) = (1, search_tests(units.len()));
         let last = loop {
             let known = active.clone();
             let Search::Found { set, minimal } = ddmin(known, &mut budget, |on| {
@@ -800,7 +830,19 @@ impl Run<'_> {
                     i += 1;
                 }
                 sw.set(ex, &units, &want)?;
-                Ok(test(self, case, &label)?.0)
+                round += 1;
+                let step = if round <= about { format!("Round {round} of about {about}") } else { format!("Round {round}. More than one mod is involved, so this takes longer") };
+                self.ctx().say(EventKind::Decision, format!("{step}: {} mods on, {} off", want.len(), units.len() - want.len()));
+                let v = test(self, case, &label)?.0;
+                self.ctx().say(
+                    EventKind::Finding,
+                    match v {
+                        Verdict::Fail => format!("The problem came back, so a faulty mod is among these {}", want.len()),
+                        Verdict::Pass => format!("No problem with these {}, so the search moves on to the others", want.len()),
+                        Verdict::Unresolved => "The game failed in a different way, so this round does not count".into(),
+                    },
+                );
+                Ok(v)
             })?;
             let names: Vec<&str> = set.iter().map(|i| units[*i].name.as_str()).collect();
             if !minimal {
@@ -841,6 +883,12 @@ impl Run<'_> {
         );
         Ok(Some(last))
     }
+}
+
+/// Rounds needed when one mod is to blame: without mods, halving, that mod alone,
+/// and everything else switched back on.
+fn search_tests(mods: usize) -> usize {
+    3 + (mods as f32).log2().ceil() as usize
 }
 
 fn unit_time(u: &ModUnit, sw: &Switch, i: usize) -> Option<chrono::DateTime<Utc>> {

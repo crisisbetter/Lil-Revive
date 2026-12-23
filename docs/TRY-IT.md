@@ -14,7 +14,7 @@ That folder holds your saves and mods. REVIVE keeps its own backups, but this co
 
 ## 2. Install
 
-1. Download **REVIVE-Setup.exe** from the [release page](https://github.com/crisisbetter/Lil-Revive/releases/tag/v0.2.0).
+1. Download **REVIVE-Setup.exe** from the [release page](https://github.com/crisisbetter/Lil-Revive/releases).
 2. Open it. Windows will probably say it protected your PC, because this test version has no paid publisher certificate. If you downloaded it from the page above, choose **More info**, then **Run anyway**.
 3. Follow the installer. If your antivirus blocks it, stop and tell the person who sent you this.
 
@@ -28,7 +28,7 @@ That folder holds your saves and mods. REVIVE keeps its own backups, but this co
 
 1. Press **FIX** and read each question before you answer.
 2. The game will open and close by itself, about two minutes each time. With many mods this can take an hour or more. Please leave the computer alone while it works.
-3. If the Sims 3 launcher opens, press **Play** in it. This can happen many times.
+3. If the Sims 3 launcher opens, press **Play** in it. This can happen many times; the console shows which round you are in, such as "Round 3 of about 9".
 4. To stop, press **CANCEL**. Everything goes back to how it was.
 
 REVIVE never deletes your mods. A mod that breaks the game is moved to a folder called `_REVIVE_Quarantine`.
