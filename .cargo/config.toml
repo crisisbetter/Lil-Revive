@@ -1,0 +1,5 @@
+# Windows binaries are cross-compiled with MinGW; on Linux hosts, `cargo test
+# --target x86_64-pc-windows-gnu` runs the real .exe files under Wine.
+[target.x86_64-pc-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"
+runner = "scripts/wine-run.sh"

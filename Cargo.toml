@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = ["crates/revive-core", "crates/revive-cli", "crates/revive-testgame", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
+
+# Wine's dbghelp crashes on MinGW debug data while writing a minidump; released
+# games do not carry any either.
+[profile.dev.package.revive-testgame]
+strip = true
+debug = false

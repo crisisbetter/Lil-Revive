@@ -1,0 +1,21 @@
+[package]
+name = "revive"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Diagnoses, repairs and verifies PC games"
+default-run = "revive"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+revive-core = { path = "../crates/revive-core" }
+anyhow = "1.0.105"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

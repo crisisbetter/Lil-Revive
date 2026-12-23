@@ -1,0 +1,33 @@
+[package]
+name = "revive-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anthropic = "0.5.0"
+anyhow = "1.0.105"
+async-trait = "0.1.92"
+chrono = { version = "0.4.46", features = ["serde"] }
+goblin = "0.10.7"
+hex = "0.4.3"
+minidump = "0.28.1"
+regex = "1.13.2"
+roxmltree = "0.21.3"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+sysinfo = "0.40.5"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time"] }
+uuid = { version = "1.30.0", features = ["v4"] }
+walkdir = "3.1.1"
+
+[dev-dependencies]
+anthropic = { version = "0.5.0", features = ["test-util"] }
+tempfile = "3.27.0"
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Com", "Win32_Security_Credentials", "Win32_System_EventLog", "Win32_System_SystemInformation", "Win32_System_Performance", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }
+winreg = "0.56.0"
