@@ -44,9 +44,12 @@ struct Lab {
 
 fn testgame() -> PathBuf {
     let exe = std::env::current_exe().unwrap();
-    let p = exe.parent().unwrap().parent().unwrap().join("revive-testgame.exe");
-    assert!(p.is_file(), "build it first: cargo build -p revive-testgame ({})", p.display());
-    p
+    // Cargo versions differ in how deep below the profile folder they put test binaries.
+    exe.ancestors()
+        .skip(1)
+        .map(|d| d.join("revive-testgame.exe"))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| panic!("build it first: cargo build -p revive-testgame (looked above {})", exe.display()))
 }
 
 fn pkg(content: &str, id: u64) -> Vec<u8> {

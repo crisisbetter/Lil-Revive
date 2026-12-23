@@ -17,7 +17,8 @@ jobs:
       - run: cargo build -p revive-testgame
       # The end-to-end tests open windows and crash on purpose, so they run one at a time.
       - run: cargo test -p revive-core -- --test-threads=1
-      - run: npx --prefix ui tauri build --bundles nsis
+      - run: ui/node_modules/.bin/tauri build --bundles nsis
+        shell: bash
       - run: cargo build --release -p revive-cli
       - uses: actions/upload-artifact@v4
         with:
