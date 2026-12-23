@@ -321,3 +321,25 @@ fn proven_defects_stay_repaired_when_something_else_is_wrong() {
     assert_eq!(l.active(), ["good00.package", "good01.package"], "{log}");
     assert!(log.contains("they stay repaired"), "{log}");
 }
+
+/// The first report from a real computer: EA app version, no mods, no saves, a
+/// graphics card the game takes for one with 32 MB, and a crash when play begins.
+#[test]
+fn known_play_crash_is_repaired_before_the_first_test() {
+    let l = lab(yes);
+    fs::rename(l.bin.join("TS3W.exe"), l.bin.join("TS3.exe")).unwrap();
+    fs::copy(testgame(), l.bin.join("Sims3Launcher.exe")).unwrap();
+    fs::remove_dir_all(l.user.join("Mods")).unwrap();
+    fs::write(l.user.join("DeviceConfig.log"), "  Found: 0, Matched: 0\n  Texture memory: 32MB\n").unwrap();
+    let sgr = l.bin.join("GraphicsRules.sgr");
+    fs::write(&sgr, "if ($textureMemory = 0)\r\n   seti textureMemory 32\r\nendif\r\n").unwrap();
+    fs::write(l.bin.join("quit_after.txt"), "5").unwrap();
+    let c = l.run("The Sims 3, Game crashes when i try to start a game");
+    let log = l.log();
+    assert_eq!(c.outcome, Some(Outcome::Resolved), "{log}");
+    assert_eq!(c.tests.len(), 1, "one start is enough: {log}");
+    // 128 or 1024, depending on the card in this computer.
+    let t = fs::read_to_string(&sgr).unwrap();
+    assert!(["128", "1024"].iter().any(|m| t == format!("if ($textureMemory = 0)\r\n   seti textureMemory {m}\r\nendif\r\n")), "{t}");
+    assert!(c.log.iter().any(|x| x.contains("Press Play there now")) && c.log.iter().any(|x| x.contains("No, it works now")), "{:?}", c.log);
+}

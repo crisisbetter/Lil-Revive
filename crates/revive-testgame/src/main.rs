@@ -16,6 +16,8 @@
 //!
 //! `always_crash.txt` makes it crash at every start, whatever the mods are.
 //!
+//! A `GraphicsRules.sgr` that assumes 32 MB makes it crash soon after the start.
+//!
 //! `quit_after.txt` holds a number of seconds after which it closes by itself,
 //! which stands in for a player quitting.
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -188,6 +190,10 @@ mod game {
         }
         if has("HANGME") {
             std::thread::sleep(Duration::from_secs(600));
+        }
+        if fs::read_to_string(dir.join("GraphicsRules.sgr")).is_ok_and(|t| t.lines().any(|l| l.trim() == "seti textureMemory 32")) {
+            pump(Duration::from_secs(1));
+            access_violation(0x5000);
         }
         // An empty but valid cache, rebuilt at each start like the real one.
         let mut c = vec![0u8; 96];

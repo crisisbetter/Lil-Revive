@@ -121,7 +121,12 @@ fn game_pids(s: &System, t: &Target) -> Vec<u32> {
         .iter()
         .filter(|(_, p)| p.thread_kind().is_none())
         .filter(|(_, p)| {
-            p.exe().is_some_and(|e| is_within(e, &t.game.install_dir) && (names.is_empty() || names.iter().any(|n| n.eq_ignore_ascii_case(&file_name(e)))))
+            match p.exe() {
+                Some(e) => is_within(e, &t.game.install_dir) && (names.is_empty() || names.iter().any(|n| n.eq_ignore_ascii_case(&file_name(e)))),
+                // Windows hides the path of programs with more rights than REVIVE has,
+                // such as a game started by an elevated launcher.
+                None => names.iter().any(|n| p.name().eq_ignore_ascii_case(n)),
+            }
         })
         .map(|(pid, _)| pid.as_u32())
         .collect()
@@ -299,7 +304,7 @@ fn watch(ctx: &Ctx, t: &Target, plan: &TestPlan, child: &mut Option<Child>, r: &
                     r.exit_code = code;
                     let is_crash = code.is_some_and(|c| c >= 0xC000_0000 || crash::exception_name(c).is_some());
                     if !launchers.is_empty() && waiting.is_none() && r.seconds_to_window.is_none() && !is_crash {
-                        let open = sys.processes().values().any(|p| p.exe().is_some_and(|e| is_within(e, &t.game.install_dir) && launchers.iter().any(|l| l.eq_ignore_ascii_case(&file_name(e)))));
+                        let open = sys.processes().values().any(|p| launchers.iter().any(|l| p.name().eq_ignore_ascii_case(l)));
                         if open {
                             ctx.say(EventKind::Test, "The game's launcher is open. Press Play there now; REVIVE watches and continues by itself");
                             waiting = Some(now);
@@ -438,7 +443,7 @@ fn wrote_crash_report(t: &Target, from: DateTime<Utc>) -> bool {
 }
 
 /// Closes the game the polite way first, then ends what REVIVE started.
-fn shut_down(t: &Target, child: &mut Option<Child>) {
+pub fn shut_down(t: &Target, child: &mut Option<Child>) {
     let Ok(mut s) = System::new() else {
         if let Some(c) = child.as_mut() {
             let _ = c.kill();

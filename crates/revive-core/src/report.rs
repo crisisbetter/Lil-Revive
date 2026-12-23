@@ -48,6 +48,10 @@ pub fn markdown(c: &Case, changes: &[(String, String)]) -> String {
             d.lines().take(15).for_each(|l| { let _ = writeln!(w, "    {l}"); });
         }
     }
+    if !c.log.is_empty() {
+        let _ = writeln!(w, "\n## What happened\n");
+        c.log.iter().for_each(|l| { let _ = writeln!(w, "- {l}"); });
+    }
     s
 }
 

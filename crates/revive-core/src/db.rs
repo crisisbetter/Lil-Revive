@@ -78,6 +78,17 @@ impl Db {
             .flat_map(|c| c.attempts.into_iter().filter(|a| a.success).map(|a| a.cause))
             .collect()
     }
+    /// The latest console lines of one run, oldest first.
+    pub fn recent_events(&self, session: &str, max: usize) -> Vec<String> {
+        let c = self.c();
+        let Ok(mut q) = c.prepare("SELECT at,text FROM events WHERE session=?1 ORDER BY id DESC LIMIT ?2") else { return vec![] };
+        let mut v: Vec<String> = q
+            .query_map(params![session, max as i64], |r| Ok(format!("{} {}", r.get::<_, String>(0)?.get(11..19).unwrap_or(""), r.get::<_, String>(1)?)))
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default();
+        v.reverse();
+        v
+    }
     pub fn log_event(&self, session: &str, e: &ConsoleEvent) -> Result<()> {
         let kind = serde_json::to_value(e.kind)?;
         self.c().execute(

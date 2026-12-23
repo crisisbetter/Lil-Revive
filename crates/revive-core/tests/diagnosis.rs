@@ -414,3 +414,16 @@ fn shared_report_does_not_name_the_owner() {
     assert!(r.contains("The Sims 3") && r.contains("{home}"), "{r}");
     assert!(!r.contains("tester") && !r.contains("gigi@"), "{r}");
 }
+
+#[test]
+fn small_graphics_card_gets_a_modest_texture_setting() {
+    let l = lab();
+    put(&l.user.join("DeviceConfig.log"), "Texture memory: 32MB\n");
+    let sgr = l.install.join("Game").join("Bin").join("GraphicsRules.sgr");
+    put(&l.install.join("Game").join("Bin").join("TS3.exe"), "x");
+    put(&sgr, "\tseti textureMemory 32\r\n");
+    let c = l.case("sims 3 crashes when i try to start a game");
+    let h = c.hypotheses.iter().find(|h| h.cause == "ts3.gpu.texmem").unwrap();
+    assert_eq!(h.status, HypothesisStatus::Supported);
+    assert_eq!(h.actions[0].kind, ActionKind::ReplaceLine { path: sgr, expected: "\tseti textureMemory 32".into(), replacement: "\tseti textureMemory 128".into() });
+}

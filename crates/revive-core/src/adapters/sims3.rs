@@ -44,6 +44,14 @@ fn intel_12_or_newer(cpu: &str) -> bool {
     NEW.is_match(cpu)
 }
 
+fn gpus(case: &Case) -> Vec<serde_json::Value> {
+    case.with_code("system.summary").next().and_then(|e| e.data["gpus"].as_array().cloned()).unwrap_or_default()
+}
+/// Dedicated memory of the largest graphics card.
+fn vram(case: &Case) -> u64 {
+    gpus(case).iter().filter_map(|g| g["dedicated_vram"].as_u64()).max().unwrap_or(0)
+}
+
 fn user(map: &FsMap) -> Option<&PathBuf> {
     map.user_dirs.first()
 }
@@ -335,7 +343,7 @@ fn check_device(u: &Path, exe_dir: Option<&Path>, out: &mut Vec<Evidence>) {
                 decode_text(&b).lines().map(|l| l.trim_end_matches('\r').to_string()).find(|l| Regex::new(r"^\s*seti textureMemory\s+32\s*$").unwrap().is_match(l))
             });
             out.push(
-                Evidence::new("ts3.gpu.texmem", "DeviceConfig.log", Severity::Warning, format!("The game believes the graphics card has only {mb} MB of texture memory"))
+                Evidence::new("ts3.gpu.texmem", "DeviceConfig.log", if mb <= 32 { Severity::Problem } else { Severity::Warning }, format!("The game believes the graphics card has only {mb} MB of texture memory"))
                     .paths(sgr.into_iter().collect())
                     .data(json!({ "line": line })),
             );
@@ -508,7 +516,19 @@ impl GameAdapter for Sims3 {
         if let Some(e) = case.with_code("ts3.gpu.texmem").next() {
             if let (Some(line), Some(sgr)) = (e.data["line"].as_str(), e.paths.first()) {
                 let perf = case.symptoms.iter().any(|s| s.kind == SymptomKind::Performance);
-                push(from_evidence(case, &["ts3.gpu.texmem"], "ts3.gpu.texmem", "The game underestimates the graphics card", "GraphicsRules.sgr falls back to 32 MB when the game cannot read the card's memory size.", if perf { 0.6 } else { 0.2 }, |_| ActionKind::ReplaceLine { path: sgr.clone(), expected: line.into(), replacement: line.replace("32", "1024") }, "The game uses normal texture settings"));
+                push(from_evidence(case, &["ts3.gpu.texmem"], "ts3.gpu.texmem", "The game underestimates the graphics card", "GraphicsRules.sgr falls back to 32 MB when the game cannot read the card's memory size.", if perf { 0.6 } else { 0.3 }, |_| ActionKind::ReplaceLine { path: sgr.clone(), expected: line.into(), replacement: line.replace("32", if vram(case) > 6 << 30 { "1024" } else { "128" }) }, "The game uses normal texture settings"));
+            }
+        }
+        let playing = !startup && case.symptoms.iter().any(|s| matches!(s.kind, SymptomKind::Crash | SymptomKind::Hang | SymptomKind::SaveProblem));
+        if playing {
+            push(from_evidence(case, &["ts3.cache.present"], "ts3.cache.reset", "Game caches", "Caches can hold bad data even when they are readable. The game rebuilds them at the next start.", 0.2, |p| ActionKind::ClearCache { paths: p }, "The game rebuilds clean caches"));
+            let step = |cause: &str, title: &str, why: &str, c: f32, kind: ActionKind| Hypothesis {
+                cause: cause.into(), title: title.into(), explanation: why.into(), confidence: c, status: HypothesisStatus::Suspected, supports: vec![], contradicts: vec![], depends_on: vec![],
+                actions: vec![RepairAction::new(kind, why, "The game no longer fails")],
+            };
+            push(Some(step("ts3.repair", "Damaged game files that REVIVE cannot check", "Only the store knows what every game file should look like.", 0.2, repair_files(&case.game))));
+            if gpus(case).iter().any(|g| g["name"].as_str().is_some_and(|n| n.contains("Radeon"))) {
+                push(Some(step("ts3.radeon", "Radeon enhancements", "A player with this crash reported that turning off Radeon's optimisations for the game solved it.", 0.15, ActionKind::Manual { instructions: "Open AMD Software: Adrenalin Edition, choose Gaming, then The Sims 3 (add TS3.exe if it is missing). Turn off every Radeon enhancement for it and set Wait for Vertical Refresh to Always On. Tell me when done.".into() })));
             }
         }
         // Script errors and conflicts point at mods without proving anything, so

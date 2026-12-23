@@ -247,8 +247,22 @@ impl Engine {
         let w = self.work(&case.game)?;
         let game = case.game.clone();
         let t = Target { game: &game, map: &w.map, adapter: w.adapter.as_ref(), exe: w.exe.clone() };
+        let mut asked = false;
         while verify::is_running(&t)? {
             ctx.cancel.check()?;
+            // A crashed game can linger without a window; the owner cannot close that.
+            if asked {
+                if ctx.approve(QuestionKind::Approval, format!("Windows still shows {} running, although its window may be gone. End it?", game.name), Some("Anything not saved in the game is lost.".into()), "End it", "Stop here") {
+                    verify::shut_down(&t, &mut None);
+                    if !verify::is_running(&t)? {
+                        break;
+                    }
+                }
+                case.outcome = Some(Outcome::NeedsOwner);
+                case.blockers.push("The game is still running. Restart the computer, then try again.".into());
+                return self.finish(case, &[]);
+            }
+            asked = true;
             if !ctx.approve(QuestionKind::Approval, format!("{} is running. Save and close it, then continue.", game.name), None, "It is closed", "Stop here") {
                 case.outcome = Some(Outcome::NeedsOwner);
                 case.blockers.push("The game has to be closed before it can be repaired.".into());
@@ -287,6 +301,7 @@ impl Engine {
 
     fn finish(&self, case: &mut Case, changes: &[(String, String)]) -> Result<()> {
         let ctx = &self.ctx;
+        case.log = ctx.db.recent_events(&ctx.session, 150);
         ctx.db.save_case(case)?;
         let dir = ctx.env.data.join("reports");
         std::fs::create_dir_all(&dir)?;
@@ -362,6 +377,14 @@ impl Run<'_> {
     }
 
     fn repair(&mut self, case: &mut Case, ex: &mut Executor) -> Result<Outcome> {
+        // The owner already said that it fails during play, and each start of this game
+        // needs the owner. A test that only shows that it opens would waste their time.
+        if let Some(kind) = case.symptoms.iter().map(|s| s.kind).find(|k| *k != SymptomKind::Startup) {
+            if !self.t.adapter.launchers(self.t.exe.as_deref()).is_empty() {
+                self.e.think(case, self.w);
+                return self.owner_loop(case, ex, kind);
+            }
+        }
         let base = self.launch(case, "Baseline test", None, false)?;
         case.level = base.level;
         if base.outcome == TestOutcome::NeverStarted {
@@ -556,6 +579,7 @@ impl Run<'_> {
         let kept = ex.session.checkpoint();
         let mut batch = proven.clone();
         batch.extend(self.apply_supported(case, ex, false)?);
+        batch.extend(self.apply_cheap(case, ex)?);
         if !batch.is_empty() {
             match self.owner_test(case, kind, "Test after repairs")? {
                 None => return self.unverified(case, &batch),
@@ -680,6 +704,21 @@ impl Run<'_> {
                     continue;
                 }
                 if self.apply(case, ex, h, a)? && !done.contains(&h.cause) {
+                    done.push(h.cause.clone());
+                }
+            }
+        }
+        Ok(done)
+    }
+
+    /// Low-risk repairs worth trying together, because each test costs the owner a
+    /// session. They are undone if they do not help.
+    fn apply_cheap(&mut self, case: &mut Case, ex: &mut Executor) -> Result<Vec<String>> {
+        let mut done = vec![];
+        let chosen: Vec<Hypothesis> = case.hypotheses.iter().filter(|h| h.status == HypothesisStatus::Suspected && h.confidence >= 0.15).cloned().collect();
+        for h in &chosen {
+            for a in h.actions.iter().filter(|a| a.risk == Risk::Low && !matches!(a.kind, ActionKind::Manual { .. } | ActionKind::IsolateMods {})) {
+                if !self.tried.contains(&a.fingerprint()) && self.apply(case, ex, h, a)? && !done.contains(&h.cause) {
                     done.push(h.cause.clone());
                 }
             }

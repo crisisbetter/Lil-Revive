@@ -337,6 +337,9 @@ pub struct Case {
     pub blockers: Vec<String>,
     pub level: VerificationLevel,
     pub outcome: Option<Outcome>,
+    /// What the console showed and what the owner answered during the repair.
+    #[serde(default)]
+    pub log: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -367,6 +370,7 @@ impl Case {
             blockers: vec![],
             level: VerificationLevel::Untested,
             outcome: None,
+            log: vec![],
         }
     }
     /// Stores evidence under the next id (E1, E2, ...) and returns that id.
