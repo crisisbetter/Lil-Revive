@@ -198,8 +198,12 @@ fn unfixable_failure_is_reported_and_leaves_no_trace() {
     // Make the program import a DLL that is not installed.
     let exe = l.bin.join("TS3W.exe");
     let mut b = fs::read(&exe).unwrap();
-    let at = b.windows(11).position(|w| w.eq_ignore_ascii_case(b"dbghelp.dll")).expect("import name");
-    b[at..at + 11].copy_from_slice(b"d3dx999.dll");
+    // MSVC builds also hold the name as plain text for Rust's backtraces, so change every copy.
+    let at: Vec<usize> = (0..b.len() - 11).filter(|&i| b[i..i + 11].eq_ignore_ascii_case(b"dbghelp.dll")).collect();
+    assert!(!at.is_empty(), "import name");
+    for i in at {
+        b[i..i + 11].copy_from_slice(b"d3dx999.dll");
+    }
     fs::write(&exe, b).unwrap();
     let mut env = (*l.engine.ctx.env).clone();
     env.windows = std::env::var_os("SystemRoot").unwrap().into();
