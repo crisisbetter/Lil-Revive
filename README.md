@@ -57,12 +57,13 @@ The default model, `claude-opus-5-6`, requires 30-day data retention on the Anth
 
 | Checked | Where |
 | --- | --- |
-| Engine, repair loop, command line, installer, uninstaller | Windows binaries under Wine 9, with a test program in place of the game |
-| Window and all its controls | The same code built for Linux |
+| Diagnosis, repair loop, rollback | Windows Server 2025, on every push, with a test program in place of the game |
+| Installer, window opening and closing, uninstaller | Windows Server 2025, on every push |
+| Buttons, dialogs, settings and history | By hand, in a Linux build of the same code |
 | AI requests, limits and redaction | Simulated answers; no call to the real API |
-| **Not yet checked** | The window on Windows itself; a real copy of any game; Windows event log, error reports, GPU counters and launchers on a real PC |
+| **Not yet checked** | A real copy of any game; launchers and graphics cards on a real gaming PC |
 
-Try it on a real Windows PC before giving it to others.
+Try it on your own PC with a game you can afford to experiment on before giving it to others.
 
 ## Development
 
