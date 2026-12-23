@@ -31,6 +31,19 @@ PackedFile Overrides/*.package\r\n\
 PackedFile Overrides/*/*.package\r\n\
 PackedFile Overrides/*/*/*.package\r\n";
 
+const ONE_CORE: &str = "The Sims 3 starts on this computer only when it is limited to one processor core. This is a known problem of the Steam and disc versions with newer Intel processors, not a fault of your mods or saves. Each time you play: \
+1) Open the Sims 3 launcher, but do not press Play yet. \
+2) Open Task Manager (Ctrl+Shift+Esc) and choose Details. \
+3) Right-click Sims3LauncherW.exe, choose Set affinity, leave only CPU 0 ticked, and press OK. \
+4) Press Play. \
+5) At the main menu, switch back to Task Manager, right-click TS3W.exe, choose Set affinity, and tick <All Processors>, or the game runs slowly.";
+
+/// From the name Windows reports, such as "12th Gen Intel(R) Core(TM) i7-12700K".
+fn intel_12_or_newer(cpu: &str) -> bool {
+    static NEW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)intel.*core\(tm\)\s+(i[3579]-1[2-9]\d{2,3}|ultra\b|[3579]\s+\d{3})").unwrap());
+    NEW.is_match(cpu)
+}
+
 fn user(map: &FsMap) -> Option<&PathBuf> {
     map.user_dirs.first()
 }
@@ -351,7 +364,9 @@ impl GameAdapter for Sims3 {
     }
     fn main_exe(&self, g: &GameInstall, _: &FsMap) -> Option<PathBuf> {
         let b = g.install_dir.join("Game").join("Bin");
-        ["TS3.exe", "TS3W.exe"].iter().map(|e| b.join(e)).find(|p| p.is_file())
+        // Up to 1.67 (disc, Steam) TS3W.exe is the game itself. 1.69 (EA app) only has
+        // TS3.exe, which opens the launcher.
+        ["TS3W.exe", "TS3.exe"].iter().map(|e| b.join(e)).find(|p| p.is_file())
     }
     fn process_names(&self) -> &'static [&'static str] {
         &["TS3.exe", "TS3W.exe"]
@@ -363,10 +378,23 @@ impl GameAdapter for Sims3 {
     fn init_secs(&self) -> u64 {
         120
     }
+    fn launchers(&self, exe: Option<&Path>) -> &'static [&'static str] {
+        if exe.is_some_and(|e| file_name(e).eq_ignore_ascii_case("TS3.exe")) { &["Sims3Launcher.exe", "Sims3LauncherW.exe"] } else { &[] }
+    }
+    fn one_core_advice(&self, case: &Case) -> Option<&'static str> {
+        case.with_code("ts3.cpu").next().map(|_| ONE_CORE)
+    }
 
     fn diagnose(&self, ctx: &Ctx, game: &GameInstall, map: &FsMap) -> Result<Vec<Evidence>> {
         use Severity::*;
         let mut out = vec![];
+        let cpu = ctx.env.registry.get(crate::platform::Hive::LocalMachine, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").unwrap_or_default();
+        if intel_12_or_newer(&cpu) && self.main_exe(game, map).is_some_and(|e| file_name(&e).eq_ignore_ascii_case("TS3W.exe")) {
+            out.push(
+                Evidence::new("ts3.cpu", "Processor", Warning, format!("Players report that the Steam and disc versions often do not start on this kind of processor ({})", cpu.trim()))
+                    .detail("Reported for Intel processors from the 12th generation on. The game then starts when it is limited to one processor core. FIX tests this if the game fails to start"),
+            );
+        }
         let base = game.install_dir.join("GameData").join("Shared").join("Packages");
         let core = base.join("FullBuild0.package");
         if !core.is_file() {
@@ -581,6 +609,15 @@ mod tests {
         assert_eq!(cfg_depth("Priority 500\nPackedFile \"Packages\\*\\*.package\""), Some(1));
         assert_eq!(cfg_depth("Priority 500\nPackedFile Overrides/*.package"), None);
         assert_eq!(cfg_depth(""), None);
+    }
+    #[test]
+    fn processors() {
+        for c in ["12th Gen Intel(R) Core(TM) i7-12700K", "13th Gen Intel(R) Core(TM) i5-1335U", "Intel(R) Core(TM) i9-14900HX", "Intel(R) Core(TM) Ultra 7 155H", "Intel(R) Core(TM) 5 120U"] {
+            assert!(intel_12_or_newer(c), "{c}");
+        }
+        for c in ["11th Gen Intel(R) Core(TM) i7-1165G7", "Intel(R) Core(TM) i7-1065G7 CPU @ 1.30GHz", "Intel(R) Core(TM) i7-8700K CPU", "AMD Ryzen 7 5800X 8-Core Processor", ""] {
+            assert!(!intel_12_or_newer(c), "{c}");
+        }
     }
     #[test]
     fn xcpt_log() {

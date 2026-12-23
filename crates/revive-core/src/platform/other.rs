@@ -48,3 +48,4 @@ pub fn is_reparse_point(p: &Path) -> bool {
     std::fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()).unwrap_or(false)
 }
 pub fn error_box(text: &str) { eprintln!("{text}"); }
+pub fn on_one_core<T>(f: impl FnOnce() -> T) -> T { f() }

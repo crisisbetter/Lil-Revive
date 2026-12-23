@@ -346,6 +346,21 @@ pub fn is_reparse_point(p: &Path) -> bool {
     std::fs::symlink_metadata(p).map(|m| m.file_attributes() & 0x400 != 0).unwrap_or(false)
 }
 
+/// Runs `f` with this process limited to one core. A process started by `f`
+/// inherits that from its first instruction on; REVIVE gets its cores back.
+pub fn on_one_core<T>(f: impl FnOnce() -> T) -> T {
+    let (mut own, mut all) = (0usize, 0usize);
+    unsafe {
+        let me = GetCurrentProcess();
+        let limited = GetProcessAffinityMask(me, &mut own, &mut all).is_ok() && own != 0 && SetProcessAffinityMask(me, own & own.wrapping_neg()).is_ok();
+        let r = f();
+        if limited {
+            let _ = SetProcessAffinityMask(me, own);
+        }
+        r
+    }
+}
+
 /// For failures that happen before there is a window to show them in.
 pub fn error_box(text: &str) {
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};

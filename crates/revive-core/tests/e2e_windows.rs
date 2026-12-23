@@ -9,7 +9,7 @@ use revive_core::{
     model::*,
     mods::dbpf::{build, Key, T_TUNING},
     orchestrator::Engine,
-    platform::HostEnv,
+    platform::{Hive, HostEnv, MemRegistry, Registry},
 };
 use std::{
     fs,
@@ -270,5 +270,40 @@ fn cancelling_mid_repair_restores_everything() {
     });
     l.engine.fix(&mut c).unwrap();
     assert_eq!(c.outcome, Some(Outcome::Cancelled), "{}", l.log());
+    assert_eq!(snapshot(&l.mods()), before);
+}
+
+#[test]
+fn launcher_that_waits_for_play_is_not_a_failure() {
+    let l = lab(yes);
+    fs::rename(l.bin.join("TS3W.exe"), l.bin.join("TS3.exe")).unwrap();
+    fs::copy(testgame(), l.bin.join("Sims3Launcher.exe")).unwrap();
+    l.add_good(1);
+    l.add("evil.package", &pkg("CRASHME", 7));
+    let c = l.run("sims 3 crashes on startup");
+    let log = l.log();
+    assert!(log.contains("Press Play there now"), "{log}");
+    assert_eq!(c.tests[0].signature.exception.as_deref(), Some("ACCESS_VIOLATION"), "{log}");
+    assert_eq!(c.outcome, Some(Outcome::Resolved), "{log}");
+    assert_eq!(l.active(), ["good00.package"], "{log}");
+}
+
+#[test]
+fn processor_problem_is_proven_without_touching_mods() {
+    let mut l = lab(yes);
+    l.add_good(3);
+    fs::write(l.bin.join("one_core_only.txt"), "").unwrap();
+    let reg = MemRegistry::default();
+    reg.set(Hive::LocalMachine, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "13th Gen Intel(R) Core(TM) i7-13700H").unwrap();
+    let mut env = (*l.engine.ctx.env).clone();
+    env.registry = Arc::new(reg);
+    l.engine.ctx.env = Arc::new(env);
+    let before = snapshot(&l.mods());
+    let c = l.run("sims 3 won't start");
+    let log = l.log();
+    assert_eq!(c.outcome, Some(Outcome::NeedsOwner), "{log}");
+    assert!(c.with_code("test.one_core").next().is_some(), "{log}");
+    assert!(c.blockers.iter().any(|b| b.contains("Set affinity")), "{log}");
+    assert_eq!(c.tests.len(), 2, "no mod testing: {log}");
     assert_eq!(snapshot(&l.mods()), before);
 }

@@ -339,15 +339,20 @@ impl Run<'_> {
     }
 
     fn launch(&mut self, case: &mut Case, label: &str, survive: Option<f32>, interactive: bool) -> Result<TestResult> {
+        self.launch_with(case, label, survive, interactive, false)
+    }
+
+    fn launch_with(&mut self, case: &mut Case, label: &str, survive: Option<f32>, interactive: bool, one_core: bool) -> Result<TestResult> {
         if self.launches >= MAX_LAUNCHES {
             bail!("the limit of {MAX_LAUNCHES} test launches was reached");
         }
         self.launches += 1;
         let init = self.init();
         // EA and Epic games restart themselves through their launcher.
-        let handoff = if matches!(self.t.game.store, Store::EaApp | Store::Epic) { init.min(30) } else { init.min(6) };
+        let handoff = if matches!(self.t.game.store, Store::EaApp | Store::Epic) || !self.t.adapter.launchers(self.t.exe.as_deref()).is_empty() { init.min(30) } else { init.min(6) };
         let mut p = TestPlan::startup(init, handoff);
         p.interactive = interactive;
+        p.one_core = one_core;
         if let Some(s) = survive {
             p.survive = p.survive.max(std::time::Duration::from_secs_f32(s));
         }
@@ -383,9 +388,30 @@ impl Run<'_> {
         };
         self.e.think(case, self.w);
         match scenario {
-            Scenario::Startup { signature, after } => self.startup_loop(case, ex, signature, after),
+            Scenario::Startup { signature, after } => {
+                if self.works_on_one_core(case, after)? {
+                    return Ok(Outcome::NeedsOwner);
+                }
+                self.startup_loop(case, ex, signature, after)
+            }
             Scenario::Owner { kind } => self.owner_loop(case, ex, kind),
         }
+    }
+
+    /// Some games fail on processors with two kinds of cores. One start on a single
+    /// core proves or excludes that before any file is touched.
+    fn works_on_one_core(&mut self, case: &mut Case, after: f32) -> Result<bool> {
+        let Some(advice) = self.w.adapter.one_core_advice(case) else { return Ok(false) };
+        self.ctx().say(EventKind::Decision, "Testing first whether the processor is the cause: one start limited to a single core. Nothing is changed");
+        let r = self.launch_with(case, "Test on one processor core", Some(after * 2.0), false, true)?;
+        if r.outcome != TestOutcome::Survived || r.level < VerificationLevel::Initializes {
+            self.ctx().say(EventKind::Finding, "The game also fails on one core, so the processor is not the only cause. Continuing");
+            return Ok(false);
+        }
+        let id = case.add_evidence(Evidence::new("test.one_core", "Launch test", Severity::Problem, "The game fails on all processor cores and starts on a single one"));
+        self.ctx().say(EventKind::Finding, format!("{id}: Cause found: the game fails on all processor cores and starts on a single one. Your mods and saves were not touched"));
+        case.blockers.push(advice.into());
+        Ok(true)
     }
 
     /// The game starts, so find out what fails. None: the owner sees no problem.

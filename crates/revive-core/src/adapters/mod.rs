@@ -38,6 +38,15 @@ pub trait GameAdapter: Send + Sync {
     fn launch(&self, game: &GameInstall, exe: Option<&Path>) -> Option<Launch> {
         game.launch_uri.clone().map(Launch::Uri).or_else(|| exe.map(|e| Launch::Exe(e.into())))
     }
+    /// Programs this executable opens instead of the game, where the owner has to press Play.
+    fn launchers(&self, _exe: Option<&Path>) -> &'static [&'static str] {
+        &[]
+    }
+    /// What to tell the owner if the game turns out to start only on a single
+    /// processor core. None: nothing suggests that, so it is not tested.
+    fn one_core_advice(&self, _case: &Case) -> Option<&'static str> {
+        None
+    }
     /// Seconds a healthy start needs, on a slow computer, to finish loading.
     fn init_secs(&self) -> u64 {
         60

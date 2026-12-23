@@ -402,3 +402,15 @@ fn claude_requests_have_the_documented_shape() {
     let c = l.engine(Some(Arc::new(Claude::with_client(down.client(), None).unwrap()))).troubleshoot("sims 3").unwrap();
     assert!(!c.evidence.is_empty());
 }
+
+#[test]
+fn shared_report_does_not_name_the_owner() {
+    let l = lab();
+    let mut c = l.case("sims 3");
+    let app = revive_core::app::App::with_env((*l.ctx.env).clone()).unwrap();
+    c.add_evidence(Evidence::new("x", "Test", Severity::Info, "a file").detail(format!("{}\nmail: gigi@example.com", app.env.home.join("Mods").display())));
+    app.db.save_case(&c).unwrap();
+    let r = app.report(&c.id).unwrap().unwrap();
+    assert!(r.contains("The Sims 3") && r.contains("{home}"), "{r}");
+    assert!(!r.contains("tester") && !r.contains("gigi@"), "{r}");
+}

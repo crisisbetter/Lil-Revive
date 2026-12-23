@@ -3108,7 +3108,7 @@ dependencies = [
 
 [[package]]
 name = "revive"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "revive-core",
@@ -3121,7 +3121,7 @@ dependencies = [
 
 [[package]]
 name = "revive-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3130,7 +3130,7 @@ dependencies = [
 
 [[package]]
 name = "revive-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anthropic",
  "anyhow",
@@ -3157,7 +3157,7 @@ dependencies = [
 
 [[package]]
 name = "revive-testgame"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "windows 0.101.0",
 ]

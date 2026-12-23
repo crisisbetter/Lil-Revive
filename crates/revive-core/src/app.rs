@@ -79,7 +79,10 @@ impl App {
         Session::list(&self.env.data)
     }
 
+    /// The report as shown and copied. It is meant to be passed on, so names,
+    /// account folders and keys are removed.
     pub fn report(&self, case_id: &str) -> Result<Option<String>> {
-        Ok(self.db.load_case(case_id)?.map(|c| crate::report::markdown(&c, &[])))
+        let clean = crate::security::redact::Redactor::new(&self.env, &[]);
+        Ok(self.db.load_case(case_id)?.map(|c| clean.apply(&crate::report::markdown(&c, &[]))))
     }
 }

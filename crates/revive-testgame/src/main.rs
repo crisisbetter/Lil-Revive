@@ -10,6 +10,10 @@
 //! * `EXITME`                             -> silent exit with code 0
 //! * `LATECRASH`                          -> crash some seconds into "play"
 //!
+//! With `Sims3Launcher.exe` beside it, `TS3.exe` behaves like version 1.69: it opens
+//! that launcher and ends, and the launcher starts the game a moment later ("Play").
+//! `one_core_only.txt` makes it exit silently when it may use several cores.
+//!
 //! `quit_after.txt` holds a number of seconds after which it closes by itself,
 //! which stands in for a player quitting.
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -118,7 +122,25 @@ mod game {
             write_dump(&args[1..]);
             return;
         }
-        let dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        let exe = std::env::current_exe().unwrap();
+        let dir = exe.parent().unwrap().to_path_buf();
+        let name = exe.file_name().unwrap().to_string_lossy().to_lowercase();
+        let launcher = dir.join("Sims3Launcher.exe");
+        if name == "sims3launcher.exe" {
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = std::process::Command::new(dir.join("TS3.exe")).arg("--play").spawn();
+            // The real one stays in the notification area while the game runs.
+            std::thread::sleep(Duration::from_secs(20));
+            return;
+        }
+        if name == "ts3.exe" && launcher.is_file() && !args.iter().any(|a| a == "--play") {
+            let _ = std::process::Command::new(launcher).spawn();
+            return;
+        }
+        let (mut own, mut all) = (0usize, 0usize);
+        if dir.join("one_core_only.txt").is_file() && unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut own, &mut all) }.is_ok() && own.count_ones() > 1 {
+            return;
+        }
         let user = PathBuf::from(fs::read_to_string(dir.join("documents.txt")).unwrap_or_default().trim());
         let _ = USER.set(user.clone());
         unsafe {

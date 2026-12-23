@@ -36,12 +36,14 @@ pub struct TestPlan {
     pub handoff: Duration,
     /// The owner plays; run until they quit.
     pub interactive: bool,
+    /// Start the game on a single processor core.
+    pub one_core: bool,
 }
 
 impl TestPlan {
     pub fn startup(init_secs: u64, handoff: u64) -> Self {
         let init = Duration::from_secs(init_secs);
-        TestPlan { appear: Duration::from_secs(90.max(init_secs)), init, survive: init, hang: init.mul_f32(0.75).max(Duration::from_secs(3)), handoff: Duration::from_secs(handoff), interactive: false }
+        TestPlan { appear: Duration::from_secs(90.max(init_secs)), init, survive: init, hang: init.mul_f32(0.75).max(Duration::from_secs(3)), handoff: Duration::from_secs(handoff), interactive: false, one_core: false }
     }
 }
 
@@ -109,6 +111,9 @@ fn refresh(s: &mut System) {
     );
 }
 
+/// How long the owner has to press Play in a launcher.
+const LAUNCHER_WAIT: Duration = Duration::from_secs(300);
+
 /// Processes that belong to this game.
 fn game_pids(s: &System, t: &Target) -> Vec<u32> {
     let names = t.adapter.process_names();
@@ -170,7 +175,7 @@ pub fn run(ctx: &Ctx, t: &Target, plan: &TestPlan, label: &str) -> Result<TestRe
             ctx.say(EventKind::Test, format!("{label}: starting {}", file_name(&exe)));
             let mut c = Command::new(&exe);
             c.current_dir(exe.parent().unwrap_or(Path::new("."))).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-            match c.spawn() {
+            match if plan.one_core { os::on_one_core(|| c.spawn()) } else { c.spawn() } {
                 Ok(c) => child = Some(c),
                 Err(e) => {
                     r.note = Some(match e.raw_os_error() {
@@ -236,6 +241,9 @@ fn watch(ctx: &Ctx, t: &Target, plan: &TestPlan, child: &mut Option<Child>, r: &
     let mut window_ok_since: Option<Instant> = None;
     let mut windows_supported = true;
     let mut tick = 0u32;
+    // Some versions open a launcher and end; the game appears when the owner presses Play.
+    let launchers = t.adapter.launchers(t.exe.as_deref());
+    let mut waiting: Option<Instant> = None;
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f32;
     let direct = child.as_ref().map(Child::id);
     if direct.is_some() {
@@ -276,7 +284,11 @@ fn watch(ctx: &Ctx, t: &Target, plan: &TestPlan, child: &mut Option<Child>, r: &
         let now = Instant::now();
         if pids.is_empty() {
             match last_seen {
-                None if t0.elapsed() > plan.appear => {
+                None if waiting.is_some_and(|w| w.elapsed() > LAUNCHER_WAIT) => {
+                    r.note = Some("Play was not pressed in the game's launcher".into());
+                    return Ok(());
+                }
+                None if waiting.is_none() && t0.elapsed() > plan.appear => {
                     r.note = Some(format!("no game process appeared within {} s; the launcher may be waiting for a sign-in, an update or a click", plan.appear.as_secs()));
                     return Ok(());
                 }
@@ -286,6 +298,21 @@ fn watch(ctx: &Ctx, t: &Target, plan: &TestPlan, child: &mut Option<Child>, r: &
                     let code = last_exit.as_ref().and_then(|e| e.code);
                     r.exit_code = code;
                     let is_crash = code.is_some_and(|c| c >= 0xC000_0000 || crash::exception_name(c).is_some());
+                    if !launchers.is_empty() && waiting.is_none() && r.seconds_to_window.is_none() && !is_crash {
+                        let open = sys.processes().values().any(|p| p.exe().is_some_and(|e| is_within(e, &t.game.install_dir) && launchers.iter().any(|l| l.eq_ignore_ascii_case(&file_name(e)))));
+                        if open {
+                            ctx.say(EventKind::Test, "The game's launcher is open. Press Play there now; REVIVE watches and continues by itself");
+                            waiting = Some(now);
+                            (first_seen, last_seen, last_exit) = (None, None, None);
+                            r.level = VerificationLevel::Untested;
+                            r.seconds = 0.0;
+                        } else if seen.elapsed() >= plan.handoff {
+                            r.level = VerificationLevel::Untested;
+                            r.note = Some("neither the game nor its launcher opened; open the EA app, sign in, and try again".into());
+                            return Ok(());
+                        }
+                        continue;
+                    }
                     if is_crash {
                         r.outcome = TestOutcome::Crashed;
                         r.signature.exception = code.map(crash::exception_label);

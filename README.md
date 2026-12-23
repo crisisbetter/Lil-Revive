@@ -9,7 +9,7 @@ Type a game name, with the problem if you know it: `sims 3 crashes on startup`.
 
 ## Install
 
-Run `REVIVE_0.1.0_x64-setup.exe`. It installs for the current user and does not need administrator rights. If the Microsoft WebView2 runtime is missing (it is part of Windows 11), the installer downloads it from Microsoft. The build is not code-signed, so SmartScreen will warn about an unknown publisher.
+Download `REVIVE-Setup.exe` from the [releases](https://github.com/crisisbetter/Lil-Revive/releases) and run it. [docs/TRY-IT.md](docs/TRY-IT.md) is a step-by-step guide for Sims 3 players. It installs for the current user and does not need administrator rights. If the Microsoft WebView2 runtime is missing (it is part of Windows 11), the installer downloads it from Microsoft. The build is not code-signed, so SmartScreen will warn about an unknown publisher.
 
 `revive-cli.exe` offers the same operations on the command line. Run it without arguments for help.
 
@@ -51,6 +51,8 @@ The default model, `claude-opus-5-6`, requires 30-day data retention on the Anth
 - Crash analysis names the failing module and offset, and lists modules seen on the stack. It has no symbols and does not unwind the call stack.
 - Finding a mod that fails only during play needs you to repeat the problem several times.
 - The Sims 3 takes about two minutes per test, so a search among many mods can take an hour.
+- The EA app version of The Sims 3 opens its launcher for every test, and you have to press Play each time.
+- On newer Intel processors REVIVE can prove that The Sims 3 needs a single processor core to start. It explains the workaround but does not automate it.
 - Games that restart through a launcher can only be watched, not started silently; a sign-in or update prompt counts as "did not start".
 
 ## How far this version is tested
